@@ -56,7 +56,7 @@ var FB={apiKey:"AIzaSyB6j1n4ai_mnJIc7-FdIw6TivY7Utnm7sI",authDomain:"virtual-me-
   projectId:"virtual-me-growth-dev",storageBucket:"virtual-me-growth-dev.firebasestorage.app",
   messagingSenderId:"898339489460",appId:"1:898339489460:web:02df5b8bdf8a587283b9e1"};
 var FDB=null, unity=null, profileJson=null, delivered=false,
-    SESSION='is-'+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);
+    SESSION=(function(){ /* 28 Nov: Origins only accepts codes of 16+ characters - 'is-'+12 was 15 and every scan was refused */ var h=''; try{ var b=new Uint8Array(12); crypto.getRandomValues(b); b.forEach(function(x){ h+=('0'+x.toString(16)).slice(-2); }); }catch(e){ while(h.length<24) h+=Math.random().toString(36).slice(2); } return 'is-'+h.slice(0,24); })();
 try{ firebase.initializeApp(FB); FDB=firebase.firestore(); }catch(e){}
 // 28 Nov (Richard): the card only opens when you choose "Play as yourself" in the game; Back closes it (no corner card, no pill)
 function hideVm(){ document.getElementById('vm').style.display='none'; document.getElementById('pill').style.display='none'; }

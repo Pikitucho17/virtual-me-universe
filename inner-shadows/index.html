@@ -12,9 +12,11 @@
   profile to Unity with ONE SendMessage('Passport','OnPassportJson', json). Unity never touches Firestore.
   The game always loads and plays without it; connecting is optional.
 -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+<script>/* 28 Nov: an error inside another site's script (Firebase, QR code) shows only as "Script error." - Unity treated it as a crash of the game. Ignore those. */
+window.addEventListener("error",function(e){ if(!e||e.message==="Script error."||(e.filename&&e.filename.indexOf(location.host)<0&&e.filename!=="")){ e.stopImmediatePropagation(); e.preventDefault(); } },true);</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" crossorigin="anonymous"></script>
 <style>
   :root{--bg:#07060a;--line:#2a2233;--ink:#ece7dd;--dim:#8a8494;--gold:#e6b455}
   *{box-sizing:border-box} html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden}

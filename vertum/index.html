@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Vertum"><meta name="mobile-web-app-capable" content="yes">
+<title>Vertum</title>
+<link rel="shortcut icon" href="TemplateData/favicon.ico">
+<!--
+  Vertum - Virtual Me passport handshake (28 Nov), the same way Depths of Grace does it:
+  this page shows the QR code and waits in Firestore for the Virtual Me: Origins app, then hands the
+  profile to Unity with ONE SendMessage('Passport','OnPassportJson', json). Unity never touches Firestore.
+  The game always loads and plays without it; connecting is optional.
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+<script>/* 28 Nov: an error inside another site's script (Firebase, QR code) shows only as "Script error." - Unity treated it as a crash of the game. Ignore those. */
+window.addEventListener("error",function(e){ if(!e||e.message==="Script error."||(e.filename&&e.filename.indexOf(location.host)<0&&e.filename!=="")){ e.stopImmediatePropagation(); e.preventDefault(); } },true);</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" crossorigin="anonymous"></script>
+<style>
+  :root{--bg:#07060a;--line:#2a2233;--ink:#ece7dd;--dim:#8a8494;--gold:#e6b455}
+  *{box-sizing:border-box} html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden}
+  #unity-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;background:var(--bg);touch-action:none}
+  html,body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  /* 28 Nov 19:33: full screen button (top right corner) + the iPhone "Add to Home Screen" tip */
+  #fs{position:fixed;right:10px;top:10px;z-index:40;width:40px;height:40px;border-radius:10px;border:1px solid rgba(240,194,122,.45);background:rgba(10,7,16,.55);color:#f0c27a;font:20px/38px Georgia,serif;text-align:center;cursor:pointer;display:none;-webkit-tap-highlight-color:transparent}
+  #fstip{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(5,3,8,.82)}
+  #fstip div{max-width:460px;margin:20px;padding:22px 24px;border-radius:16px;background:#130e1a;border:1px solid rgba(240,194,122,.5);color:#eadfcf;font:17px/1.45 Georgia,serif;text-align:center}
+  #fstip b{color:#f0c27a} #fstip button{margin-top:14px;padding:9px 22px;border-radius:10px;border:1px solid #f0c27a;background:#2a1d10;color:#f0c27a;font:16px Georgia,serif}
+  /* 28 Nov: phones - the game is played sideways */
+  #turn{display:none;position:fixed;inset:0;z-index:50;background:#0a0710;color:#f0c27a;font:600 22px Georgia,serif;align-items:center;justify-content:center;text-align:center;padding:30px}
+  @media (orientation:portrait) and (max-width:900px){ #turn{display:flex} }
+  #loading{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--dim);font-size:15px;letter-spacing:.08em}
+  #vm{display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:360px;background:rgba(13,11,18,.94);border:1px solid var(--line);border-radius:16px;padding:16px 16px 14px;z-index:10;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+  #vm .brand{letter-spacing:.26em;font-size:11px;color:var(--dim);text-transform:uppercase}
+  #vm .brand b{color:var(--gold)}
+  #vm h2{font-size:19px;margin:8px 0 4px;color:#fff}
+  #vm p{color:var(--dim);font-size:13px;line-height:1.45;margin:0 0 10px}
+  #vm .row{display:flex;gap:12px;align-items:center}
+  #qr{width:124px;height:124px;background:#fff;border-radius:12px;display:flex;align-items:center;justify-content:center;padding:7px;flex:none}
+  #qr img,#qr canvas{width:110px;height:110px}
+  #status{font-size:14px;font-weight:600;color:var(--gold)}
+  .btn{background:transparent;border:1px solid var(--line);color:var(--dim);padding:7px 12px;border-radius:10px;cursor:pointer;font-size:12px;margin-top:8px}
+  .btn:hover{border-color:var(--gold);color:var(--ink)}
+  #pill{position:fixed;right:18px;top:18px;z-index:10;display:none;background:rgba(13,11,18,.9);border:1px solid var(--line);color:var(--gold);padding:8px 14px;border-radius:999px;cursor:pointer;font-size:13px}
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<div id="loading">Loading Vertum… 0%</div>
+<div id="vm">
+  <div class="brand">VERTUM · <b>Virtual Me</b></div>
+  <h2>Play as yourself</h2>
+  <p>Open <b style="color:var(--gold)">Virtual Me</b> → <b>Settings → Connect a Game</b> → scan. Your real stats and your avatar come with you. Your stats change how you play; nothing is ever locked.</p>
+  <div class="row">
+    <div id="qr"><span style="color:#0d0b12;font:11px monospace">making code…</span></div>
+    <div style="flex:1">
+      <div id="status">Waiting for your scan…</div>
+      <button class="btn" onclick="hideVm()">&larr; Back</button>
+      <button class="btn" onclick="useSample()">Sample self</button>
+    </div>
+  </div>
+</div>
+<div id="fs" onclick="toggleFs()" title="Full screen">&#x26F6;</div>
+<div id="fstip"><div><b>Full screen on iPhone</b><br>Safari can't hide its bars by itself.<br>Tap <b>Share</b> &#x2191; then <b>Add to Home Screen</b>.<br>Open Vertum from your home screen and it plays full screen.<br><button onclick="document.getElementById('fstip').style.display='none'">Got it</button></div></div>
+<div id="turn">&#x21bb;&nbsp; Turn your phone sideways to play</div>
+<div id="pill" onclick="showVm()">Connect Virtual Me</div>
+<script src="Build/WebGL.loader.js"></script>
+<script>
+var FB={apiKey:"AIzaSyB6j1n4ai_mnJIc7-FdIw6TivY7Utnm7sI",authDomain:"virtual-me-growth-dev.firebaseapp.com",
+  projectId:"virtual-me-growth-dev",storageBucket:"virtual-me-growth-dev.firebasestorage.app",
+  messagingSenderId:"898339489460",appId:"1:898339489460:web:02df5b8bdf8a587283b9e1"};
+var FDB=null, unity=null, profileJson=null, delivered=false,
+    SESSION=(function(){ /* 28 Nov: Origins only accepts codes of 16+ characters - 'is-'+12 was 15 and every scan was refused */ var h=''; try{ var b=new Uint8Array(12); crypto.getRandomValues(b); b.forEach(function(x){ h+=('0'+x.toString(16)).slice(-2); }); }catch(e){ while(h.length<24) h+=Math.random().toString(36).slice(2); } return 'is-'+h.slice(0,24); })();
+try{ firebase.initializeApp(FB); FDB=firebase.firestore(); }catch(e){}
+// 28 Nov (Richard): the card only opens when you choose "Play as yourself" in the game; Back closes it (no corner card, no pill)
+function hideVm(){ document.getElementById('vm').style.display='none'; document.getElementById('pill').style.display='none'; }
+function showVm(){ document.getElementById('vm').style.display='block'; document.getElementById('pill').style.display='none'; }
+window.ShowPassportQR=showVm;
+// both Unity AND the profile must be ready - either can win the race
+function deliver(){
+  if(!unity||!profileJson||delivered) return;
+  try{ unity.SendMessage('Passport','OnPassportJson',profileJson); delivered=true; setTimeout(hideVm,1800); }catch(e){ setTimeout(deliver,500); }
+}
+function gotProfile(p){ profileJson=JSON.stringify(p); document.getElementById('status').textContent='Connected: '+(p.name||'Traveller')+' ✓'; deliver(); }
+function useSample(){ gotProfile({name:"The Sample Self",
+  stats:[{key:"STR",abilityNow:72},{key:"DEX",abilityNow:58},{key:"CON",abilityNow:66},{key:"INT",abilityNow:61},{key:"WIS",abilityNow:57},{key:"CHA",abilityNow:55}],
+  avatar:{rigged:"",walking:"",idle:"",thumb:""}}); }
+try{ document.getElementById('qr').innerHTML='';
+  new QRCode(document.getElementById('qr'),{text:"vmorigins://connect?s="+SESSION+"&g=VERTUM",width:110,height:110,colorDark:"#0a0710",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M}); }catch(e){}
+if(FDB){ try{ var un=FDB.collection('pairingSessions').doc(SESSION).onSnapshot(function(s){
+  if(s&&s.exists){var d=s.data(); if(d&&d.status==='connected'&&d.profile){ try{un();}catch(e){} gotProfile(d.profile); }}
+},function(e){}); }catch(e){} }
+var canvas=document.querySelector("#unity-canvas");
+var MOBILE=/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
+// phones get the lighter build (smaller textures, less memory) in m/ - iPhone Safari closed the page with the full one
+var IN_M=/\/m\/?$/.test(location.pathname);
+if(false && MOBILE && !IN_M){ /* Vertum: no phone build yet (M8) */ location.replace('m/'+location.search); throw new Error('phone: going to the light build'); }
+var STANDALONE=(window.navigator.standalone===true)||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||(window.matchMedia&&matchMedia('(display-mode: fullscreen)').matches);
+var CAN_FS=!!(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen);
+function isFs(){ return !!(document.fullscreenElement||document.webkitFullscreenElement); }
+function toggleFs(){
+  if(isFs()){ (document.exitFullscreen||document.webkitExitFullscreen).call(document); return; }
+  if(CAN_FS){ var e=document.documentElement; try{ (e.requestFullscreen||e.webkitRequestFullscreen).call(e); }catch(x){} return; }
+  document.getElementById('fstip').style.display='flex';   // iPhone: no full screen in Safari - Add to Home Screen instead
+}
+function fsIcon(){ var b=document.getElementById('fs'); if(!b) return; b.style.display=(MOBILE&&!STANDALONE)?'block':'none'; b.innerHTML=isFs()?'&#x2715;':'&#x26F6;'; }
+document.addEventListener('fullscreenchange',function(){ fsIcon(); setTimeout(fit,200); }); document.addEventListener('webkitfullscreenchange',function(){ fsIcon(); setTimeout(fit,200); });
+setTimeout(fsIcon,0);
+function fit(){ var dpr=Math.min(window.devicePixelRatio||1, MOBILE?1.5:2); /* phones: fewer pixels = smooth */ canvas.width=window.innerWidth*dpr; canvas.height=window.innerHeight*dpr; } window.addEventListener('resize',fit); fit();
+createUnityInstance(canvas,{
+  dataUrl:"Build/WebGL.data.unityweb", frameworkUrl:"Build/WebGL.framework.js.unityweb", codeUrl:"Build/WebGL.wasm.unityweb",
+  streamingAssetsUrl:"StreamingAssets", devicePixelRatio:Math.min(window.devicePixelRatio||1, MOBILE?1.5:2), companyName:"Virtual Me", productName:"Vertum", productVersion:"0.1.0",
+},function(p){ document.getElementById('loading').textContent='Loading Vertum… '+Math.round(p*100)+'%';
+}).then(function(u){ unity=u; document.getElementById('loading').style.display='none'; setTimeout(deliver,1500);
+}).catch(function(e){ document.getElementById('loading').textContent='Load error: '+e; });
+</script>
+</body>
+</html>
